@@ -309,12 +309,13 @@ def mkflash_():
 
 def hook_blocks(mk, img):
     """Product1's blocks we change: the one with the branch to the early hook first (without it nothing of ours runs),
-    then the early hook's code, then v1's hook site"""
+    then the early hook's code, v1's hook site and the NFC backup"""
     lvc = 0x100000 + struct.unpack_from('<I', img, 0x100000 + 32)[0]
     out = []
     for x in (mk.EARLY_SITE, mk.EARLY_ADDR, mk.EARLY2_ADDR, mk.V1_SITE):
         b = (lvc + x) & ~(BLOCK - 1)
         if b not in out: out.append(b)
+    out.append((mk.BANK1 + mk.NFC_OFF) & ~(BLOCK - 1))
     return out
 
 
@@ -509,7 +510,7 @@ def main():
     sp = ap.add_subparsers(dest='cmd', required=True)
     b = sp.add_parser('backup'); b.add_argument('--out', default=os.path.join(os.environ.get('WUP_FIRMWARE') or os.path.join(os.path.dirname(ROOT), 'wup-firmware'), 'backups')); b.add_argument('--verify', action='store_true', help='(always on now: every MiB is read twice)'); b.add_argument('--resume', help='continue an interrupted backup in this folder')
     i = sp.add_parser('install-cfw', help='wup-homebrew: the kernel, the menu, the early hook (needs no backup)')
-    r = sp.add_parser('restore'); r.add_argument('backup'); r.add_argument('--block', action='append', help='64 KiB block address (repeatable); default: the two hook blocks')
+    r = sp.add_parser('restore'); r.add_argument('backup'); r.add_argument('--block', action='append', help='64 KiB block address (repeatable); default: the hook blocks')
     c = sp.add_parser('compare'); c.add_argument('backup')
     m = sp.add_parser('make-stock', help='erase old wupcfw + wupstream on the pad and make the backup stock'); m.add_argument('backup')
     k = sp.add_parser('blank', help='erase blocks of the free gap 0x10000-0xFFFFF (the kernel, the menu, its settings: after restore, nothing of ours is left)'); k.add_argument('backup'); k.add_argument('--block', action='append')

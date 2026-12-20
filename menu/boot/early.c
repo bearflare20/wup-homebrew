@@ -1,13 +1,13 @@
 /* The early hook: the very first thing Nintendo's firmware runs (its start-up at LVC 0x40, right after the vectors;
- * stage 2 enters at 0, which branches there). One ARM branch at 0x40 comes here; this code lives in 764 bytes of
- * unreferenced NFC debug strings at LVC 0x50408 (tools/mkflash.py checks them before writing).
+ * stage 2 enters at 0, which branches there). One ARM branch at 0x40 comes here; the two pieces at 0x50408 and 0x50c9c overlap
+ * stock NFC data. Run from scratch RAM so both can be restored before returning to Nintendo.
  *
  * Nothing of Nintendo's firmware has run yet: stage 2 has set the clocks and done the UIC handshake, the MMU and the
  * caches are off. If A is held (the UIC's input report, read here over SPI) or the menu's Autoboot is on (its settings,
  * flash 0xB0000/0xB1000), the kernel is read from a Wii U install's bundle in the bank that runs, if there is one, else
  * from its slot (flash 0xB2000: header {"GPST", size, crc32}, the image from 0xB3000, linked at RAM 0x10000), checked, and
  * started with r0 = "HOOK" (the flash then in 4-byte address mode): every chip as cold as after power-on, the start its drivers are proven from. In every
- * other case (no X, no valid kernel, anything unexpected) this returns, the displaced instruction runs, and Nintendo's
+ * other case (no A, no valid kernel, anything unexpected) this returns, the displaced instruction runs, and Nintendo's
  * firmware starts exactly as it would have (stock).
  *
  * The SPI controller and its DMA as the kernel's spi.c drives them (proven on the pad): with the caches off, DMA goes
@@ -33,7 +33,7 @@ typedef unsigned int u32; typedef unsigned char u8;
 #define CFG0     0x000b0000u                        /* the menu's settings, two records (menu/app/config.c) */
 #define CFG1     0x000b1000u
 
-int early_main(void);
+void early_main(void);
 static void boot_kernel(u32 a_held);
 #define FAR __attribute__((noinline, section(".text.far")))
 
@@ -44,12 +44,24 @@ __attribute__((naked, target("arm"), section(".text.entry"))) void early_entry(v
         "stmdb r0!, {r1-r12, lr}\n"
         "str   sp, [r0, #-4]!\n"
         "mov   sp, r0\n"
-        "blx   early_main\n"
-        "ldr   sp, [sp]\n"
-        "ldr   r0, =0x00343000 - 14 * 4\n"
+        /* Linked at 0x340000. Copy the page containing both pieces, including the gap between them.
+           Stage 2 leaves the caches off. Branch to the relocated continuation before calling C. */
+        "adr   r1, early_entry\n"
+        "mov   r2, #0x340000\n"
+        "add   r3, r2, #4096\n"
+        "1: ldr r0, [r1], #4\n"
+        "str   r0, [r2], #4\n"
+        "cmp   r2, r3\n"
+        "blo   1b\n"
+        "mcr   p15, 0, r0, c7, c10, 4\n"           /* drain writes before fetching the copy */
+        "mcr   p15, 0, r0, c7, c5, 0\n"
+        "ldr   pc, =2f\n"
+        "2: blx early_main\n"
+        "mov   r0, sp\n"
+        "ldr   sp, [r0], #4\n"
         "ldmia r0, {r1-r12, lr}\n"
         "mov   r0, #0xdf\n"                         /* (LVC 0x40: mov r0, #0xdf, displaced by the branch here) */
-        "ldr   pc, =0x00000044\n"
+        "mov   pc, #0x44\n"
         ".ltorg\n");
 }
 
@@ -110,13 +122,13 @@ __attribute__((noinline, noreturn, naked, target("arm"), section(".text.far"))) 
 
 /* the SPI controller and DMA as stage 2 left them, given back on the way to Nintendo's start (its drivers take them
    as they find them) */
-static u32 saved[10];
+static u32 saved[10];                              /* NOLOAD in scratch RAM, filled before first use */
 static const u32 regs[10] = { 0xf0004000u, 0xf0004400u, 0xf0004404u, 0xf0004418u, 0xf0004420u,
                               0xf0004040u, 0xf0004044u, 0xf0004050u, 0xf0004054u, UIC_CS };
 static void save(void) { for (int i = 0; i < 10; i++) saved[i] = REG(regs[i]); }
 static void restore(void) { for (int i = 9; i >= 0; i--) if (i != 5) REG(regs[i]) = saved[i]; }
 
-int early_main(void) {
+void early_main(void) {
     save();
     const u8 *r = (const u8 *)BUF;
     static const u8 report = 0x07;
@@ -127,10 +139,9 @@ int early_main(void) {
     }
     boot_kernel(held & BTN_A);                                 /* (back only if there is no whole kernel) */
     restore();
-    return 0;
 }
 
-/* the X path, in the second area (FAR) */
+/* the A path, in the second area (FAR) */
 static const u8 fcmd[4] = { 0x06, 0xb7, 0x06, 0xe9 };  /* write enable + enter / exit 4-byte addresses */
 FAR static void addr4(int on) { xfer(FL_CS, &fcmd[on ? 0 : 2], 1, 0, 0); xfer(FL_CS, &fcmd[on ? 1 : 3], 1, 0, 0); }
 /* 1: a menu and a whole kernel at mhdr / khdr (the kernel's image a sector after its header), checked through BUF first
@@ -151,12 +162,6 @@ FAR static int whole_at(u32 mhdr, u32 khdr) {
                                                        A read that worked just before fails only if the pad is failing) */
     return 1;
 }
-/* a Wii U install's bundle first (its kernel puts both into their slots, then removes the bundle), then the slots */
-FAR static int kernel_whole(void) {
-    if (flash(SELECTOR, BUF, 4)) return 0;
-    u32 b = (*(const u8 *)BUF == 1 ? 0x00500000u : 0x00100000u) + BUNDLE;
-    return whole_at(b + KB_MENU, b) || whole_at(KMENU_HDR, SYS_HDR);
-}
 /* the menu's Autoboot: the valid record with the higher sequence (config.c: {magic "WCFG", version 1, seq, len 76, crc32},
    then config_t: light, autoboot, ...) */
 FAR static int autoboot(void) {
@@ -168,8 +173,27 @@ FAR static int autoboot(void) {
     }
     return best > 1;
 }
+FAR __attribute__((target("arm"))) static void invalidate_code(void) {
+    __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" :: "r"(0) : "memory");
+}
+/* Original LVC bytes in the unused part of the bundle header sector. Check before touching stock RAM. */
+#define NFC_START 0x50408u
+#define NFC_SIZE  (0x50f4cu - NFC_START)
+__attribute__((noinline)) static void restore_nfc(u32 b) {
+    const u32 *p = (const u32 *)BUF;
+    if (flash(b + 0x100, BUF, NFC_SIZE + 4) || ~crc32(~0u, (const u8 *)(p + 1), NFC_SIZE) != *p) return;
+    for (u32 i = 0; i < NFC_SIZE / 4; i++) ((u32 *)NFC_START)[i] = p[i + 1];
+    REG(0x40) = 0xe3a000df;                         /* undo the entry branch in RAM too */
+    dcache_flush();
+    invalidate_code();
+}
+
 FAR static void boot_kernel(u32 a_held) {              /* (the kernel's flash start, kernel/src/flash.c: 4-byte addresses) */
     addr4(1);
-    if ((a_held || autoboot()) && kernel_whole()) start_kernel();
+    if (!flash(SELECTOR, BUF, 4)) {
+        u32 b = (*(const u8 *)BUF == 1 ? 0x00500000u : 0x00100000u) + BUNDLE;
+        if ((a_held || autoboot()) && (whole_at(b + KB_MENU, b) || whole_at(KMENU_HDR, SYS_HDR))) start_kernel();
+        restore_nfc(b);
+    }
     addr4(0);                                          /* (no whole kernel: the flash given back as Nintendo expects it) */
 }
