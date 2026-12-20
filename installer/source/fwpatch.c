@@ -8,7 +8,7 @@
  * (the layout as DRXUtil reads and writes it: github.com/GaryOderNichts/DRXUtil, source/Firmware.cpp).
  *
  * The change, the same as the UART install's in Product1 (menu: tools/mkflash.py): the early hook's two pieces over
- * unused strings in LVC_ and the branch to it at LVC_ 0x40, and the bundle (the kernel and the menu, as their slots
+ * the NFC region in LVC_ and the branch to it at LVC_ 0x40, and the bundle (the kernel and the menu, as their slots
  * store them) after the last section at BUNDLE_OFF, where the early hook looks in the bank that runs (boot/early.c).
  * Nothing else changes; the version stays. */
 #include <stdlib.h>
@@ -26,6 +26,11 @@
 enum { P_MAGIC, P_VERSION, P_FWVER, P_LVC_SIZE, P_LVC_CRC, P_BUNDLE_OFF, P_NPATCH, P_BUNDLE_LEN, P_COUNT };
 #define PAYLOAD_MAGIC 0x49505557u   /* "WUPI" */
 #define NPATCH_MAX 8
+/* 7677: save the span covering both hook pieces, including the gap, for early.c to restore in RAM. */
+#define NFC_START 0x50408u
+#define NFC_SIZE (0x50f4cu - NFC_START)
+#define NFC_SAVE 0x100u   /* within the bundle's permanent kernel header sector */
+_Static_assert(NFC_SAVE + 4 + NFC_SIZE <= BLOCK, "NFC backup exceeds header sector");
 
 static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
@@ -46,7 +51,8 @@ static int read_payload(const uint8_t *p, size_t n, payload_t *pl, const char **
     if (n < 4 * P_COUNT) return -1;
     for (int i = 0; i < P_COUNT; i++) pl->v[i] = le32(p + 4 * i);
     uint32_t np = pl->v[P_NPATCH];
-    if (pl->v[P_MAGIC] != PAYLOAD_MAGIC || pl->v[P_VERSION] != 2 || np > NPATCH_MAX || n < 4 * P_COUNT + 8 * np) return -1;
+    if (pl->v[P_MAGIC] != PAYLOAD_MAGIC || pl->v[P_VERSION] != 3 || np > NPATCH_MAX || n < 4 * P_COUNT + 8 * np) return -1;
+    if (pl->v[P_LVC_SIZE] < NFC_START + NFC_SIZE || pl->v[P_BUNDLE_LEN] < BLOCK) return -1;
     const uint8_t *d = p + 4 * P_COUNT + 8 * np;
     uint64_t total = 4 * P_COUNT + 8 * np;
     for (uint32_t i = 0; i < np; i++) {
@@ -113,6 +119,9 @@ int fwpatch(const uint8_t *orig, size_t orig_len, const uint8_t *payload, size_t
     memcpy(d, orig + HDR + DATA, dlen);
     memset(d + dlen, 0xff, pl.v[P_BUNDLE_OFF] - dlen);     /* (erased flash) */
     memcpy(d + pl.v[P_BUNDLE_OFF], pl.bundle, pl.v[P_BUNDLE_LEN]);
+    uint8_t *saved = d + pl.v[P_BUNDLE_OFF] + NFC_SAVE;
+    memcpy(saved + 4, d + lvc + NFC_START, NFC_SIZE);
+    put_le32(saved, fwpatch_crc32(saved + 4, NFC_SIZE));
     for (uint32_t i = 0; i < pl.v[P_NPATCH]; i++) memcpy(d + lvc + pl.at[i], pl.data[i], pl.len[i]);
     memset(sub, 0, SUBCRC);
     for (size_t i = 0, k = 0; i < nlen; i += BLOCK, k++)
