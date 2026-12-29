@@ -39,13 +39,17 @@ jobs:
 
       - name: Install build tools
         run: |
+          # Clang 18 emits 792 bytes for the early hook's 764-byte .near slot.
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/llvm.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y clang-18 llvm-18 lld-18
-          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+          sudo apt-get install -y clang-21 llvm-21 lld-21
+          echo /usr/lib/llvm-21/bin >> "$GITHUB_PATH"
           python3 -m pip install pillow meson ninja
 
       - name: Build Software Update and the Wii U installer
         run: |
+          clang --version
           python3 menu/tools/mkrelease.py
           python3 installer/build.py
           mkdir release
