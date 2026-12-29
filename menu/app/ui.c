@@ -786,56 +786,89 @@ static void on_erase(lv_event_t *e) {
     (void)e;
     wup_alert("Erase All Content and Settings", "Apps, their data, Wi-Fi and all settings are erased. This can't be undone.", "Erase", "Cancel", erase_go, 1);
 }
-/* ---- Software Update: the newest release of wup-homebrew from GitHub (common/release.c). Checking, then up to date,
-   or the version on offer; installing (the bar; no way back while it writes); then done: the new kernel and menu run
-   from the next start */
+/* ---- Software Update: choose a GitHub release channel, check its tag, then confirm before writing.
+   The new kernel and menu run from the next start. */
 static release_t rel;
+static release_channel upd_channel;
 static int upd_err, upd_state;
-enum { UPD_CHECKING, UPD_NONE, UPD_AVAILABLE, UPD_INSTALLING, UPD_DONE, UPD_FAILED };
-static lv_obj_t *upd_sub, *upd_spin, *upd_bar;
+enum { UPD_CHECKING, UPD_OFFLINE, UPD_CURRENT, UPD_NO_PRERELEASE, UPD_NO_ASSET, UPD_AVAILABLE,
+       UPD_INSTALLING, UPD_DONE, UPD_CHECK_FAILED, UPD_INSTALL_FAILED };
+static lv_obj_t *upd_bar;
 static void upd_progress(int pct) { job_pct = pct; }   /* (bg: the bar is set on the screen's thread, ui_step) */
 static void upd_check_work(void) {                 /* (bg) */
     catalog_idle = NULL;
-    upd_err = release_check(&rel);
-    upd_state = upd_err ? UPD_FAILED : rel.url[0] && version_newer(rel.version, MENU_VERSION) ? UPD_AVAILABLE : UPD_NONE;
+    upd_err = release_check(&rel, upd_channel);
+    if (upd_err) upd_state = UPD_CHECK_FAILED;
+    else if (!rel.version[0]) upd_state = UPD_NO_PRERELEASE;
+    else if (!strcmp(rel.version, MENU_VERSION)) upd_state = UPD_CURRENT;
+    else if (!rel.url[0]) upd_state = UPD_NO_ASSET;
+    else upd_state = UPD_AVAILABLE;
 }
 static void upd_check(void) { bg(upd_check_work, show); }
 static void upd_install_work(void) { catalog_idle = NULL; upd_err = release_install(&rel, upd_progress); }   /* (bg) */
 static void upd_install_done(void) {
     upd_bar = 0;
-    upd_state = upd_err ? UPD_FAILED : UPD_DONE;
+    upd_state = upd_err ? UPD_INSTALL_FAILED : UPD_DONE;
     show();
 }
 static void upd_go(void) { upd_state = UPD_INSTALLING; show(); bg(upd_install_work, upd_install_done); }
+static void on_upd_install(lv_event_t *e) {
+    (void)e;
+    char title[sizeof rel.version + 16], message[160];
+    snprintf(title, sizeof title, "Install v%s?", rel.version);
+    snprintf(message, sizeof message, "This will replace installed version v%s.%s", MENU_VERSION,
+             upd_channel == RELEASE_PRERELEASE ? " Pre-releases may be unstable." : "");
+    wup_alert(title, message, "Install", "Cancel", upd_go, 0);
+}
 static void upd_off(void) { menu_wait(3000); wup_power_off(); }   /* (as the Wii U restarts after its update) */
 /* one line, centred, as the Wii U's System Update shows each step */
 static void upd_say(lv_obj_t *scr, const char *hints, const char *title, const char *line) {
-    busy(page(scr, "Software Update", hints), title, line, &upd_sub, &upd_spin);
-    lv_obj_add_flag(upd_spin, LV_OBJ_FLAG_HIDDEN);
-    if (!line[0]) lv_obj_add_flag(upd_sub, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *spin;
+    busy(page(scr, "Software Update", hints), title, line, NULL, &spin);
+    lv_obj_add_flag(spin, LV_OBJ_FLAG_HIDDEN);
 }
 static void update_screen(lv_obj_t *scr) {
     switch (upd_state) {
     case UPD_CHECKING:
-#ifndef MENU_PREVIEW
-        if (!M.ip[0]) { upd_say(scr, "B Back", "Wi-Fi Not Connected", "Join a network in Settings."); break; }
-#endif
         busy(page(scr, "Software Update", ""), "Checking for Updates\xE2\x80\xA6", "", NULL, NULL);
         defer(upd_check);
         break;
-    case UPD_NONE: upd_say(scr, "B Back", "Up to Date", ""); break;
-    case UPD_AVAILABLE: upd_say(scr, "B Back    A Update", "Update Available", ""); break;   /* (A: the key handler) */
+    case UPD_OFFLINE: upd_say(scr, "B Back", "Wi-Fi Not Connected", "Join a network in Settings."); break;
+    case UPD_CURRENT: upd_say(scr, "B Back", "Up to Date", "v" MENU_VERSION " is already installed."); break;
+    case UPD_NO_PRERELEASE: upd_say(scr, "B Back", "No Pre-release Available", "No pre-release has been published."); break;
+    case UPD_NO_ASSET: upd_say(scr, "B Back", "Nothing to Install", "This release has no update package."); break;
+    case UPD_AVAILABLE: {
+        lv_obj_t *l = page(scr, "Software Update", "B Back    A Select");
+        char version[sizeof rel.version + 1];
+        snprintf(version, sizeof version, "v%s", rel.version);
+        row(l, LV_SYMBOL_DOWNLOAD, upd_channel == RELEASE_PRERELEASE ? "Install Pre-release" : "Install Latest Release",
+            version, on_upd_install, NULL);
+        note(l, "Installed version: v" MENU_VERSION);
+        break;
+    }
     case UPD_INSTALLING: {
         lv_obj_t *l = page(scr, "Software Update", "");
-        busy(l, "Installing\xE2\x80\xA6", "Don't turn off the GamePad.", &upd_sub, &upd_spin);
+        busy(l, "Installing\xE2\x80\xA6", "Don't turn off the GamePad.", NULL, NULL);
         upd_bar = lv_bar_create(l); lv_obj_set_size(upd_bar, 360, 8); lv_bar_set_range(upd_bar, 0, 100); lv_obj_set_style_margin_top(upd_bar, 14, 0);
         break;
     }
     case UPD_DONE: upd_say(scr, "", "Update Complete", "The GamePad will now turn off."); defer(upd_off); break;
-    default:
-        upd_say(scr, "B Back", rel.url[0] ? "Couldn't Install" : "Can't Check for Updates", catalog_why(upd_err));
-        break;
+    case UPD_CHECK_FAILED: upd_say(scr, "B Back", "Can't Check for Updates", catalog_why(upd_err)); break;
+    case UPD_INSTALL_FAILED: upd_say(scr, "B Back", "Couldn't Install", catalog_why(upd_err)); break;
     }
+}
+static void on_update_release(lv_event_t *e) {
+    upd_channel = (release_channel)(intptr_t)lv_event_get_user_data(e);
+    upd_state = UPD_CHECKING;
+#ifndef MENU_PREVIEW
+    if (!M.ip[0]) upd_state = UPD_OFFLINE;
+#endif
+    push(update_screen);
+}
+static void update_channels_screen(lv_obj_t *scr) {
+    lv_obj_t *l = page(scr, "Software Update", "B Back    A Select");
+    row(l, LV_SYMBOL_DOWNLOAD, "Latest Release", NULL, on_update_release, (void *)(intptr_t)RELEASE_LATEST);
+    row(l, LV_SYMBOL_DOWNLOAD, "Pre-release", NULL, on_update_release, (void *)(intptr_t)RELEASE_PRERELEASE);
 }
 static int st_has_update(const catalog_pkg *p);
 /* ---- "something new": once per power-on, on the home screen a few seconds after Wi-Fi has an address, a look for a
@@ -850,7 +883,7 @@ static void news_work(void) {                      /* (bg, quiet) */
     catalog_idle = NULL;
     static release_t r;
     unsigned f = 0;
-    if (!release_check(&r) && r.url[0] && version_newer(r.version, MENU_VERSION)) f |= WUP_HO_UPD_MENU;
+    if (!release_check(&r, RELEASE_LATEST) && r.url[0] && version_newer(r.version, MENU_VERSION)) f |= WUP_HO_UPD_MENU;
     if (!catalog_load())
         for (int i = 0; i < catalog_count; i++)
             if (!catalog_system(&catalog[i]) && st_has_update(&catalog[i])) { f |= WUP_HO_UPD_APPS; break; }
@@ -864,7 +897,7 @@ static void news_done(void) {
 }
 static void news_check(void) { updates |= WUP_HO_UPD_CHECKED; job_start(news_work, news_done, 1); }
 static void seen(unsigned bit) { if (updates & bit) { updates &= ~bit; home_led(); } }
-static void on_update(lv_event_t *e) { (void)e; seen(WUP_HO_UPD_MENU); upd_state = UPD_CHECKING; push(update_screen); }
+static void on_update(lv_event_t *e) { (void)e; seen(WUP_HO_UPD_MENU); push(update_channels_screen); }
 
 static void reset_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "Reset", "B Back    A Select");
@@ -1347,7 +1380,6 @@ void ui_step(void) {
     if (stack[depth] == erasing_screen || (stack[depth] == st_app_screen && st_working)) pressed &= ~WUP_B;   /* (no way back while it erases) */
     if (stack[depth] == update_screen) {
         if (upd_state == UPD_INSTALLING || upd_state == UPD_CHECKING || upd_state == UPD_DONE) pressed &= ~WUP_B;
-        if (upd_state == UPD_AVAILABLE && (pressed & WUP_A)) { pressed &= ~WUP_A; sound_click(); defer(upd_go); }
     }
     if (stack[depth] == kb_screen && kb_obj) {
         kb_buttons(pressed, &pressed);              /* the keyboard: B, Y, X, -, +, L and R type */

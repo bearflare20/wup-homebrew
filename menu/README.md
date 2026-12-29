@@ -57,7 +57,9 @@ The emulator is [wup-emu](../emulator); dumps of your own pad stay outside every
 
 ## The catalogue
 
-Software Update reads the newest [release](https://github.com/ravensclawx/wup-homebrew/releases) (`common/release.h`).
+Software Update offers GitHub's **Latest Release** or the newest published **Pre-release** from the project's
+[releases](https://github.com/ravensclawx/wup-homebrew/releases). It shows the tagged version before installing
+and needs that release's `wup-homebrew-update.zip`. Background update notices check only the latest stable release.
 App Store reads a catalogue in the format of the Homebrew App Store's libget (`repo.json`, `zips/<name>.zip`, `packages/<name>/icon.png`), at `CATALOG_URL` (`common/catalog.h`).
 `python3 tools/mkrepo.py` builds it from the apps into `build/repo`; publish that folder over HTTPS
 (GitHub Pages, for example). `tools/repo_server.py` serves it from this computer with a test CA, for test builds.

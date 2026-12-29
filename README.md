@@ -42,8 +42,9 @@ from the [releases](https://github.com/ravensclawx/wup-homebrew/releases)), whic
 firmware update: no opening the pad. Steps: [installer](installer#use). **Had version 1?** Remove it
 with the version 1 installer first, then install version 2.
 
-After that, Settings > System > Software Update keeps it current. Also over UART or, on a pad running the Homebrew
-Menu, over Wi-Fi ([menu/docs/install.md](menu/docs/install.md)).
+After that, **Settings > System > Software Update** lets you install the **Latest Release** or opt in to a
+**Pre-release**. Choose **Latest Release** again to return to stable. You can also update over UART or, on a pad
+running the Homebrew Menu, over Wi-Fi ([menu/docs/install.md](menu/docs/install.md)).
 
 ### Something wrong?
 
