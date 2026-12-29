@@ -10,51 +10,93 @@
 #define JSMN_STATIC
 #include "jsmn/jsmn.h"
 
-static int is(const char *js, const jsmntok_t *t, const char *s) {
-    return t->type == JSMN_STRING && (int)strlen(s) == t->end - t->start && !strncmp(js + t->start, s, (size_t)(t->end - t->start));
+static int is(const char *js, const jsmntok_t *t, jsmntype_t type, const char *s) {
+    return t && t->type == type && (int)strlen(s) == t->end - t->start
+        && !strncmp(js + t->start, s, (size_t)(t->end - t->start));
 }
-static void copy(char *out, size_t n, const char *js, const jsmntok_t *t) {
-    size_t k = (size_t)(t->end - t->start); if (k >= n) k = n - 1;
-    memcpy(out, js + t->start, k); out[k] = 0;
+static const jsmntok_t *skip(const jsmntok_t *t, const jsmntok_t *end) {
+    int offset = t->end;
+    while (++t < end && t->start < offset) {}
+    return t;
 }
-static int skip(const jsmntok_t *t, int i) {          /* the token after i and everything inside it */
-    int n = 1;
-    for (int k = 0; k < n; k++) { if (t[i + k].type == JSMN_OBJECT) n += 2 * t[i + k].size; else if (t[i + k].type == JSMN_ARRAY) n += t[i + k].size; }
-    return i + n;
+static const jsmntok_t *field(const char *js, const jsmntok_t *obj, const jsmntok_t *end, const char *key) {
+    if (obj->type != JSMN_OBJECT) return NULL;
+    for (const jsmntok_t *t = obj + 1; t < end - 1 && (t + 1)->start < obj->end; t = skip(t + 1, end))
+        if (is(js, t, JSMN_STRING, key)) return t + 1;
+    return NULL;
 }
 
-int release_check(release_t *rel) {
-    memset(rel, 0, sizeof *rel);
+static int read_release(release_t *rel, const char *js, const jsmntok_t *obj, const jsmntok_t *end) {
+    const jsmntok_t *tag = field(js, obj, end, "tag_name");
+    if (!tag || tag->type != JSMN_STRING) return CATALOG_EFORMAT;
+    int start = tag->start;
+    if (js[start] == 'v' || js[start] == 'V') start++;
+    size_t n = (size_t)(tag->end - start);
+    if (!n || n >= sizeof rel->version) return CATALOG_EFORMAT;
+    memcpy(rel->version, js + start, n);
+    rel->version[n] = 0;
+
+    const jsmntok_t *assets = field(js, obj, end, "assets");
+    if (!assets || assets->type != JSMN_ARRAY) return 0;
+    for (const jsmntok_t *a = assets + 1; a < end && a->start < assets->end; a = skip(a, end)) {
+        if (!is(js, field(js, a, end, "name"), JSMN_STRING, RELEASE_ASSET)) continue;
+        const jsmntok_t *url = field(js, a, end, "browser_download_url");
+        if (!url || url->type != JSMN_STRING || url->end - url->start >= (int)sizeof rel->url)
+            return CATALOG_EFORMAT;
+        n = (size_t)(url->end - url->start);
+        memcpy(rel->url, js + url->start, n);
+        rel->url[n] = 0;
+        const jsmntok_t *size = field(js, a, end, "size");
+        if (size && size->type == JSMN_PRIMITIVE) {
+            unsigned long bytes = strtoul(js + size->start, NULL, 10);
+            rel->size_kb = (uint32_t)(bytes / 1024 + (bytes % 1024 != 0));
+        }
+        break;
+    }
+    return 0;
+}
+
+#define RELEASES_PER_PAGE 10                       /* keep the list small in the menu's heap */
+static int release_page(release_t *rel, const char *url, int *more) {
     char *js; uint32_t len;
-    int r = catalog_get_url(RELEASES_URL, "Accept: application/vnd.github+json\r\n", &js, &len);
+    int r = catalog_get_url(url, "Accept: application/vnd.github+json\r\n", &js, &len);
     if (r) return r;
     jsmn_parser jp; jsmn_init(&jp);
     int n = jsmn_parse(&jp, js, len, NULL, 0);
     jsmntok_t *t = n > 0 ? malloc((size_t)n * sizeof *t) : 0;
     if (!t) { free(js); return n > 0 ? CATALOG_ENOMEM : CATALOG_EFORMAT; }
     jsmn_init(&jp); n = jsmn_parse(&jp, js, len, t, (unsigned)n);
-    if (n > 0 && t[0].type == JSMN_OBJECT) {
-        for (int i = 1; i < n; i = skip(t, i + 1)) {
-            if (is(js, &t[i], "tag_name")) {
-                char tag[32]; copy(tag, sizeof tag, js, &t[i + 1]);
-                snprintf(rel->version, sizeof rel->version, "%s", tag[0] == 'v' || tag[0] == 'V' ? tag + 1 : tag);
-            } else if (is(js, &t[i], "assets") && t[i + 1].type == JSMN_ARRAY) {
-                int a = i + 2;
-                for (int e = 0; e < t[i + 1].size; e++) {
-                    int end = skip(t, a), mine = 0; char url[sizeof rel->url] = ""; uint32_t size = 0;
-                    for (int j = a + 1; j < end; j = skip(t, j + 1)) {
-                        if (is(js, &t[j], "name")) mine = is(js, &t[j + 1], RELEASE_ASSET);
-                        else if (is(js, &t[j], "browser_download_url")) copy(url, sizeof url, js, &t[j + 1]);
-                        else if (is(js, &t[j], "size")) size = (uint32_t)atol(js + t[j + 1].start);
-                    }
-                    if (mine && url[0]) { snprintf(rel->url, sizeof rel->url, "%s", url); rel->size_kb = (size + 1023) / 1024; }
-                    a = end;
-                }
+    r = CATALOG_EFORMAT;
+    if (n > 0 && skip(t, t + n) == t + n) {
+        const jsmntok_t *end = t + n;
+        if (!more && t->type == JSMN_OBJECT)
+            r = read_release(rel, js, t, end);
+        else if (more && t->type == JSMN_ARRAY) {
+            r = 0;
+            *more = t->size == RELEASES_PER_PAGE;
+            for (const jsmntok_t *obj = t + 1; obj < end; obj = skip(obj, end)) {
+                if (!is(js, field(js, obj, end, "prerelease"), JSMN_PRIMITIVE, "true")
+                    || is(js, field(js, obj, end, "draft"), JSMN_PRIMITIVE, "true")) continue;
+                r = read_release(rel, js, obj, end);
+                break;
             }
         }
     }
     free(t); free(js);
-    return rel->version[0] ? 0 : CATALOG_EFORMAT;          /* (a release without our asset: nothing to install) */
+    return r;
+}
+
+int release_check(release_t *rel, release_channel channel) {
+    memset(rel, 0, sizeof *rel);
+    if (channel == RELEASE_LATEST) return release_page(rel, RELEASES_URL, NULL);
+
+    int more;
+    for (unsigned page = 1; ; page++) {
+        char url[sizeof RELEASES_LIST_URL + 40];
+        snprintf(url, sizeof url, "%s?per_page=%d&page=%u", RELEASES_LIST_URL, RELEASES_PER_PAGE, page);
+        int r = release_page(rel, url, &more);
+        if (r || rel->version[0] || !more) return r;
+    }
 }
 
 /* the zip's two files into their slots: each one's first 4 KB is its header sector, the rest its image (written as it
