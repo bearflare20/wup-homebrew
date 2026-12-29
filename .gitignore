@@ -4,5 +4,6 @@
 .DS_Store
 __pycache__/
 /wup-homebrew-apps/
-# working notes for Claude Code: local only
+# working notes for ai agents: local only
 CLAUDE.md
+AGENTS.md
