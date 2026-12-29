@@ -1,3 +1,7 @@
+> [!NOTE]
+> This is a fork from [ravensclawx/wup-homebrew](https://github.com/ravensclawx/wup-homebrew). If you want stability, you should use their repository instead.
+> Code was written with the use of artificial intelligence.
+> Support won't be provided.
 # wup-homebrew
 
 Custom firmware for the **Wii U GamePad** (model WUP-010), side by side with Nintendo's. Hold **A** at power-on and
