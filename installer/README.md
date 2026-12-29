@@ -30,7 +30,7 @@ and the CRC-32 of the code), and adds (`source/fwpatch.c`, its payload from menu
 - the bundle after the firmware's last section: the kernel and the Homebrew Menu, as their own flash slots store them.
 
 Everything else is Nintendo's firmware as it was, byte for byte, version included. At power-on the early hook checks
-for A (or the menu's Autoboot): without it, Nintendo's firmware starts as if nothing were there. With it, the hook
+for A: without it, Nintendo's firmware starts as if nothing were there. With it, the hook
 starts the kernel from the bundle; on that first start the kernel copies the kernel and the menu into their own slots
 in the free flash below the first firmware bank, then removes the bundle. From then on the GamePad is exactly as one
 installed over UART: the menu updates itself with Software Update, and keeps its files (apps, their data) in the

@@ -5,7 +5,8 @@
 #include "ram.h"
 
 #define IMAGE_BASE  0x10000u
-#define HOOK_ARG    0x4b4f4f48u                 /* "HOOK": in r0 from the early hook */
+#define HOOK_ARG    0x4b4f4f48u                 /* "HOOK": older hooks and devload */
+#define WOWL_ARG    0x4c574f57u                 /* "WOWL": hook passes UIC state 11 to stock */
 
 /* lib.c */
 void *memset(void *d, int c, size_t n);
@@ -157,7 +158,7 @@ void spi_end(u32 cs);                           /* ... cs released, the bus free
 
 /* flash.c: the SPI flash (writes only in our free gap) */
 int flash_init(u8 id[3]);
-void flash_done(void);
+int flash_done(void);
 int flash_read(u32 addr, void *p, u32 n);
 int flash_may_write(u32 addr, u32 n);
 int flash_erase4k(u32 addr);

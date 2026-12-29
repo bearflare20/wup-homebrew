@@ -28,7 +28,7 @@ Debug options:
 * `WATCH=start-end`: log each unique PC that reads a virtual address range
 * `TRACEPC=addr`: print registers every time a PC is executed
 * `HID_POKE=byte:mask@start_ms-end_ms`: force bits in the raw UIC input report
-* `UIC_LOG=1`: log UIC commands (except input polls); `UIC_BATTERY=0..6`: the battery level (default 5); `UIC_BOOTPARAM=n`: UIC boot mode (cmd 0x05): 0 normal, 5 pairing (SYNC), 9 TV remote (TV button), 12 DK menu
+* `UIC_LOG=1`: log UIC commands (except input polls); `UIC_BATTERY=0..6`: the battery level (default 5); `UIC_BOOTPARAM=n`: UIC boot mode (cmd 0x05): 0 normal, 5 pairing (SYNC), 9 TV remote (TV button), 11 wireless standby setup (also requested by UIC command 0x15), 12 DK menu
 * `DMA2D_LOG=1`: log 2D DMA (blitter) operations; `AUDIO_WAV=file`: dump the audio output
 * `--touch <x> <y> <start_ms> <end_ms>` (headless): script a touchscreen tap at screen coordinates
 * `--hold <button> <start_ms> <end_ms>` (headless): script button presses (a, b, x, y, up, down, left, right, l, r, zl, zr, plus, minus, home, sync, tv, power, l3, r3)

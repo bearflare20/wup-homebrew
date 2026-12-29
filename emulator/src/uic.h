@@ -21,6 +21,7 @@ void uic_init(void);
 /* UIC-level buttons: the UIC reboots the SoC into a different app mode */
 #define UIC_MODE_NORMAL 0
 #define UIC_MODE_TVREMOTE 9
+#define UIC_MODE_WOWLSETTING 11
 #define UIC_MODE_PAIRING 5
 extern int uic_reboot_request;   /* -1 = none, else mode to boot */
 void uic_press_special(int mode);

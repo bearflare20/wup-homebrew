@@ -15,7 +15,7 @@ every firmware address used was derived from that build.
 Built with [libwup](../../libwup) and the [kernel](../../kernel) next to this folder. Installing:
 [install.md](install.md). The emulator: [wup-emu](../../emulator).
 
-## Boot (derived from the firmware, verified on the real pad)
+## Boot
 
 Nothing in the boot chain checks signatures or checksums:
 
@@ -25,8 +25,8 @@ Nothing in the boot chain checks signatures or checksums:
   jumps to it; LVC's reset vector branches to its start-up at 0x40.
 - **The early hook.** The start-up's first instruction (`mov r0, #0xdf`, LVC 0x40) is a branch to `boot/early.c`,
   which sits in two runs of unreferenced NFC debug strings (LVC 0x50408, 764 bytes; LVC 0x50c9c, 688 bytes). Nothing
-  of Nintendo's firmware has run yet. It saves the registers, reads the buttons from the power chip over SPI and, if
-  A is held or the menu's Autoboot is on (its settings at 0xB0000), checks that the menu's slot holds a menu and the
+  of Nintendo's firmware has run yet. It saves the registers, reads the buttons and UIC state over SPI and,
+  on an Active or TV start with A held, checks that the menu's slot holds a menu and the
   kernel's slot a whole kernel (CRC, through a buffer: nothing in RAM touched yet), then copies the kernel to RAM
   0x10000 and starts it. In every other case it puts back the bus registers it used and the flash's address mode,
   runs the instruction it replaced, and Nintendo's firmware starts exactly as it would have.
@@ -41,6 +41,29 @@ Nothing in the boot chain checks signatures or checksums:
   running, then activated with the bank selector byte. A stock update to a pad with wup-homebrew writes a bank
   without the early hook: the pad then boots stock, and our parts in the gap stay until it is installed again.
 
+### Power and wireless standby (experimental)
+
+The [UIC state table](https://kuribo64.net/wup/doku.php?id=uic#uic_states) distinguishes Active (0) and
+standalone TV (9) from WOWLSetting (11), pairing and maintenance. Only 0 and 9 can launch Homebrew. TV is a
+local start without using Power. Autoboot is disabled: neither a quick Power tap nor a console wake should
+start Homebrew without A. The hook no longer reads menu settings. The menu clears the legacy Autoboot byte
+on first load if set, so older hooks also stop autobooting after a menu update. The hook samples
+again before accepting a first report without A. It runs **after** stage 2 and cannot retract any wake already
+sent by the pad. It never sends a console power command.
+
+The hook passes `WOWL` in r0 to promise it will leave state 11 to stock, even with A held. On shutdown the
+kernel stops other SPI users and waits for three consecutive Power-up reports 10 ms apart so the same
+press cannot wake the pad again. It then returns flash to three-byte mode and sends UIC command 0x15. This asks Nintendo's
+firmware to configure the paired radio and go to sleep, not to boot normally. A legacy `HOOK` or UART start,
+persistent UIC read errors, a flash error or a failed restart uses direct standby (01 04). Software Update does not replace the hook.
+
+After building the kernel, menu and emulator, run `python3 menu/tools/test_power.py` from the repository root.
+It uses synthetic ROM and flash, not Nintendo's code. On a paired pad, test A + TV with the console off,
+use Wi-Fi, hold Power for a second, release it and let the pad settle. Then turn on the console with its
+own Power button. Check for stock startup and connection. Also check that a quick GamePad Power tap
+starts stock and holding Power past screen-off does not restart Homebrew. Repeat on battery
+and on the charger. The emulator cannot verify the radio or the physical wake signal.
+
 ## Flash (32 MiB N25Q256)
 
 Nintendo's partitions: SPL 0x0, ErrorLog 0xE000, Bank 0xF000, Product1 0x100000, Product2 0x500000, Lang1 0x900000,
@@ -50,7 +73,7 @@ Lang2 0x1100000, TVcode 0x1900000, Screen1/2 0x1B00000 / 0x1B80000, Service 0x1C
 |---|---|
 | Product1 LVC_ + 0x40 (0x1000b4) | `b` to the early hook (was `mov r0, #0xdf`) |
 | Product1 LVC_ + 0x50408 / 0x50c9c | the early hook, its two pieces |
-| 0xB0000, 0xB1000 | the menu's settings (two `WCFG` records with sequence number and CRC; Autoboot is in them) |
+| 0xB0000, 0xB1000 | the menu's settings (two `WCFG` records with sequence number and CRC) |
 | 0xB2000 / 0xB3000 | the kernel's slot (to 0xD1FFF, 128 KB): header `{"GPST", size, crc32}` / the kernel |
 | 0xD2000-0xFFFFF | free (184 KB, for either to grow into) |
 | 0x10000 / 0x11000 | the menu's slot (to 0xAFFFF, 636 KB; version 1 kept its loader and its menu here): header `{"WMNU", stored size, crc32, inflated size, stamp}` / menu image |

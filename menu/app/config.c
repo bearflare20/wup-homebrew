@@ -1,7 +1,6 @@
 /* config: the menu's settings in the SPI flash (through the kernel). Two 4 KB sectors (0xB0000, 0xB1000), below both
  * firmware banks, are used alternately: each save goes to the sector not holding the newest record, with seq+1 and a
- * CRC, so a power loss mid-save keeps the previous record. The early hook reads the Autoboot byte from here
- * (menu/boot/early.c). */
+ * CRC, so a power loss mid-save keeps the previous record. */
 #include "wupk.h"
 #include "config.h"
 #include "armcpu.h"
@@ -11,7 +10,7 @@ typedef unsigned u32; typedef unsigned char u8;
 #define MAGIC 0x47464357u                       /* "WCFG" */
 
 typedef struct { u32 magic, version, seq, len, crc; config_t c; } rec_t;
-_Static_assert(sizeof(config_t) == 76, "the record's size is fixed: the early hook (boot/early.c) checks it");
+_Static_assert(sizeof(config_t) == 76, "keep the version 1 settings layout");
 
 static void cp(void *d, const void *s, u32 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; }
 static int read_rec(u32 addr, rec_t *r) {

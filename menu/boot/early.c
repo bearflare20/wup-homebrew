@@ -3,10 +3,10 @@
  * stock NFC data. Run from scratch RAM so both can be restored before returning to Nintendo.
  *
  * Nothing of Nintendo's firmware has run yet: stage 2 has set the clocks and done the UIC handshake, the MMU and the
- * caches are off. If A is held (the UIC's input report, read here over SPI) or the menu's Autoboot is on (its settings,
- * flash 0xB0000/0xB1000), the kernel is read from a Wii U install's bundle in the bank that runs, if there is one, else
+ * caches are off. On an Active or TV start with A held, the kernel is read from a Wii U install's bundle
+ * in the bank that runs, if there is one, else
  * from its slot (flash 0xB2000: header {"GPST", size, crc32}, the image from 0xB3000, linked at RAM 0x10000), checked, and
- * started with r0 = "HOOK" (the flash then in 4-byte address mode): every chip as cold as after power-on, the start its drivers are proven from. In every
+ * started with r0 = "WOWL" (flash in 4-byte address mode; state 11 reserved for stock standby setup). In every
  * other case (no A, no valid kernel, anything unexpected) this returns, the displaced instruction runs, and Nintendo's
  * firmware starts exactly as it would have (stock).
  *
@@ -26,15 +26,13 @@ typedef unsigned int u32; typedef unsigned char u8;
                                                        the kernel's slot at +0, the menu's at +KB_MENU */
 #define KB_MENU  0x00020000u
 #define SYS_MAGIC 0x54535047u                       /* "GPST" */
-#define HOOK_ARG 0x4b4f4f48u                        /* "HOOK" */
 #define BUF      0x00341000u                        /* (where the loader runs later: free memory to Nintendo's firmware,
                                                        which has not started yet; 4 KB, its stack above, to 0x343000) */
-#define BTN_A    0x8000u
-#define CFG0     0x000b0000u                        /* the menu's settings, two records (menu/app/config.c) */
-#define CFG1     0x000b1000u
+#define ACTIVE   0u
+#define TV       9u
 
 void early_main(void);
-static void boot_kernel(u32 a_held);
+static void boot_kernel(u32 request);
 #define FAR __attribute__((noinline, section(".text.far")))
 
 /* the entry (ARM): a stack of our own, the check, then Nintendo's first instruction and on to its second */
@@ -57,6 +55,7 @@ __attribute__((naked, target("arm"), section(".text.entry"))) void early_entry(v
         "mcr   p15, 0, r0, c7, c5, 0\n"
         "ldr   pc, =2f\n"
         "2: blx early_main\n"
+        "mcr   p15, 0, r0, c7, c5, 0\n"           /* stock code restored in RAM */
         "mov   r0, sp\n"
         "ldr   sp, [r0], #4\n"
         "ldmia r0, {r1-r12, lr}\n"
@@ -69,7 +68,7 @@ __attribute__((noinline, target("arm"))) static void dcache_flush(void) {       
     __asm__ volatile("1: mrc p15, 0, apsr_nzcv, c7, c14, 3\n bne 1b\n mcr p15, 0, %0, c7, c6, 0\n mcr p15, 0, %0, c7, c10, 4"
                      :: "r"(0) : "memory", "cc");
 }
-static int until(volatile u32 *r, u32 bit, u32 want) { /* 0 once (*r & bit) == want, -1 if it never is */
+FAR static int until(volatile u32 *r, u32 bit, u32 want) { /* 0 once (*r & bit) == want, -1 if it never is */
     for (u32 t = 0; t < 4000000; t++) if ((*r & bit) == want) return 0;
     return -1;
 }
@@ -80,6 +79,9 @@ static int dma(volatile u32 *d, u32 mode, u32 addr, u32 n) {   /* d: DMA channel
     d[0] = 2;
     dcache_flush();
     return e;
+}
+static void spin(u32 n) {
+    __asm__ volatile("1: subs %0, #1\n bne 1b" : "+l"(n) :: "cc", "memory");
 }
 /* one transaction: cs down, nout bytes from out, then nin bytes to in, cs up */
 static int xfer(u32 cs, const u8 *out, u32 nout, u32 in, u32 nin) {
@@ -92,7 +94,7 @@ static int xfer(u32 cs, const u8 *out, u32 nout, u32 in, u32 nin) {
     if (!e) e = until(sp + 2, 0x80, 0x80);
     sp[2] = 0x80; sp[6] &= ~0x80u;
     if (!e && nin) {
-        sp[1] |= 0x40; for (volatile u32 w = 0; w < 4000; w++) {} sp[1] &= ~0x40u;
+        sp[1] |= 0x40; spin(12000); sp[1] &= ~0x40u;
         sp[1] |= 0x2;
         sp[8] = nin;                                 /* (at most 4 KB at a time: flash() asks so) */
         e = dma(d, 4, in, nin);
@@ -117,33 +119,47 @@ static u32 crc32(u32 c, const u8 *p, u32 n) {   /* (c: ~0 to start, the running 
 }
 
 __attribute__((noinline, noreturn, naked, target("arm"), section(".text.far"))) static void start_kernel(void) {   /* I-cache dropped, then in */
-    __asm__ volatile("mov r0, #0\n mcr p15, 0, r0, c7, c5, 0\n ldr r0, =0x4b4f4f48\n ldr r1, =0x00010000\n bx r1\n .ltorg");   /* "HOOK", SYS_RAM */
+    __asm__ volatile("mov r0, #0\n mcr p15, 0, r0, c7, c5, 0\n ldr r0, =0x4c574f57\n mov pc, #0x00010000\n .ltorg");   /* "WOWL", SYS_RAM */
 }
 
 /* the SPI controller and DMA as stage 2 left them, given back on the way to Nintendo's start (its drivers take them
    as they find them) */
 static u32 saved[10];                              /* NOLOAD in scratch RAM, filled before first use */
-static const u32 regs[10] = { 0xf0004000u, 0xf0004400u, 0xf0004404u, 0xf0004418u, 0xf0004420u,
-                              0xf0004040u, 0xf0004044u, 0xf0004050u, 0xf0004054u, UIC_CS };
-static void save(void) { for (int i = 0; i < 10; i++) saved[i] = REG(regs[i]); }
-static void restore(void) { for (int i = 9; i >= 0; i--) if (i != 5) REG(regs[i]) = saved[i]; }
+static const unsigned short regs[10] = { 0x4000, 0x4400, 0x4404, 0x4418, 0x4420,
+                                         0x4040, 0x4044, 0x4050, 0x4054, 0x50fc };
+static void save(void) { for (int i = 0; i < 10; i++) saved[i] = REG(0xf0000000u + regs[i]); }
+static void restore(void) { for (int i = 9; i >= 0; i--) if (i != 5) REG(0xf0000000u + regs[i]) = saved[i]; }
+
+__attribute__((noinline)) static u32 boot_request(void) {
+    const u8 *r = (const u8 *)BUF;
+    static const u8 report = 0x07, state = 0x05;
+    for (int i = 0; i < 20; i++) {
+        int e = xfer(UIC_CS, &report, 1, BUF, 128);
+        spin(600000);     /* also space the two UIC commands */
+        if (e || r[127] != (u8)~r[0]) continue;
+        if (!(r[2] & 0x80)) {
+            if (!i) continue;  /* allow one more scan for A */
+            break;
+        }
+        /* Leave standby setup and maintenance to stock even with A. */
+        if (xfer(UIC_CS, &state, 1, BUF, 1)) break;
+        return r[0] == ACTIVE || r[0] == TV;
+    }
+    return 0;
+}
 
 void early_main(void) {
     save();
-    const u8 *r = (const u8 *)BUF;
-    static const u8 report = 0x07;
-    u32 held = 0;
-    for (int i = 0; i < 20; i++) {                  /* (the first answers can be all zeros: asked again) */
-        if (!xfer(UIC_CS, &report, 1, BUF, 128) && r[127] == (u8)~r[0]) { held = (u32)(r[2] << 8 | r[3]); break; }
-        for (volatile u32 w = 0; w < 200000; w++) ;
-    }
-    boot_kernel(held & BTN_A);                                 /* (back only if there is no whole kernel) */
+    boot_kernel(boot_request());
     restore();
 }
 
 /* the A path, in the second area (FAR) */
-static const u8 fcmd[4] = { 0x06, 0xb7, 0x06, 0xe9 };  /* write enable + enter / exit 4-byte addresses */
-FAR static void addr4(int on) { xfer(FL_CS, &fcmd[on ? 0 : 2], 1, 0, 0); xfer(FL_CS, &fcmd[on ? 1 : 3], 1, 0, 0); }
+static const u8 fcmd[] = { 0x06, 0xb7, 0xe9 };  /* write enable + enter / exit 4-byte addresses */
+FAR static void addr4(int on) {
+    xfer(FL_CS, fcmd, 1, 0, 0);
+    xfer(FL_CS, &fcmd[on ? 1 : 2], 1, 0, 0);
+}
 /* 1: a menu and a whole kernel at mhdr / khdr (the kernel's image a sector after its header), checked through BUF first
    (nothing of Nintendo's in RAM touched), then the kernel copied to SYS_RAM */
 FAR static int whole_at(u32 mhdr, u32 khdr) {
@@ -162,20 +178,6 @@ FAR static int whole_at(u32 mhdr, u32 khdr) {
                                                        A read that worked just before fails only if the pad is failing) */
     return 1;
 }
-/* the menu's Autoboot: the valid record with the higher sequence (config.c: {magic "WCFG", version 1, seq, len 76, crc32},
-   then config_t: light, autoboot, ...) */
-FAR static int autoboot(void) {
-    u32 best = 0, seq = 0;
-    for (u32 a = CFG0; a <= CFG1; a += CFG1 - CFG0) {
-        const u32 *r = (const u32 *)BUF;
-        if (flash(a, BUF, 96) || r[0] != 0x47464357u || r[1] != 1 || r[3] != 76 || ~crc32(~0u, (const u8 *)BUF + 20, 76) != r[4]) continue;
-        if (!best || r[2] > seq) { seq = r[2]; best = 1 + ((const u8 *)BUF)[21]; }
-    }
-    return best > 1;
-}
-FAR __attribute__((target("arm"))) static void invalidate_code(void) {
-    __asm__ volatile("mcr p15, 0, %0, c7, c5, 0" :: "r"(0) : "memory");
-}
 /* Original LVC bytes in the unused part of the bundle header sector. Check before touching stock RAM. */
 #define NFC_START 0x50408u
 #define NFC_SIZE  (0x50f4cu - NFC_START)
@@ -185,14 +187,13 @@ __attribute__((noinline)) static void restore_nfc(u32 b) {
     for (u32 i = 0; i < NFC_SIZE / 4; i++) ((u32 *)NFC_START)[i] = p[i + 1];
     REG(0x40) = 0xe3a000df;                         /* undo the entry branch in RAM too */
     dcache_flush();
-    invalidate_code();
 }
 
-FAR static void boot_kernel(u32 a_held) {              /* (the kernel's flash start, kernel/src/flash.c: 4-byte addresses) */
+FAR static void boot_kernel(u32 request) {              /* (the kernel's flash start, kernel/src/flash.c: 4-byte addresses) */
     addr4(1);
     if (!flash(SELECTOR, BUF, 4)) {
         u32 b = (*(const u8 *)BUF == 1 ? 0x00500000u : 0x00100000u) + BUNDLE;
-        if ((a_held || autoboot()) && (whole_at(b + KB_MENU, b) || whole_at(KMENU_HDR, SYS_HDR))) start_kernel();
+        if (request && (whole_at(b + KB_MENU, b) || whole_at(KMENU_HDR, SYS_HDR))) start_kernel();
         restore_nfc(b);
     }
     addr4(0);                                          /* (no whole kernel: the flash given back as Nintendo expects it) */

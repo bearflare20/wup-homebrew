@@ -38,15 +38,47 @@ static void k_wifi_hooks(void (*rx)(const u8 *, u32), void (*link)(int)) { wifi_
 static int k_uic(const u8 *o, int no, u8 *i, int ni) { return uic_cmd(o, no, i, ni); }
 static void k_home_led(int level) { uic_home_led(level); }
 static void k_backlight(int pwm) { lcd_backlight(pwm < 0 ? 0 : pwm > 255 ? 255 : pwm); }
+
+/* The UIC can treat a held Power as a new wake across a standby restart.
+   With the input task stopped, poll directly for a debounced release. */
+static int power_released(void) {
+    int up = 0, errors = 0;
+    while (up < 3) {
+        delay_ms(10);
+        if (uic_poll()) {
+            up = 0;
+            if (++errors == 100) return 0;  /* no reports: fall back to direct power-off */
+        } else {
+            errors = 0;
+            up = (uic_report[4] & 0x02) ? 0 : up + 1;
+        }
+    }
+    return 1;
+}
+
+static int stock_standby;
 void power_off(void) {                             /* (also the Power button: input.c) */
     klog("power off\n");
     uic_home_led(0);                              /* (the UIC would keep it lit, also under the stock firmware) */
     lcd_off();
+    /* Drain the current SPI transaction, then keep every other task off the bus
+       while we change the flash address width and restart the SoC. */
+    bus_lock();
+    irq_off();
+    irq_quiesce();
+    bus = -1;
+    if (power_released() && stock_standby && !flash_done()) {
+        /* UIC 0x15 restarts into WOWLSetting (11), not Active. Only new hooks
+           pass that mode through unconditionally, even with A held. */
+        static const u8 wowl = 0x15;
+        if (!uic_cmd(&wowl, 1, NULL, 0)) delay_ms(1000);
+        klog("standby restart failed; powering off\n");
+    }
     static const u8 c[2] = { 0x01, 0x04 };
     for (int i = 0;; i++) {                           /* (until the UIC has cut the power) */
         int e = uic_cmd(c, 2, NULL, 0);
         if (i < 5) klog("power off: asked (%d)\n", e);
-        sched_sleep(200);
+        delay_ms(200);
     }
 }
 static void k_power_off(void) { power_off(); }
@@ -109,7 +141,8 @@ static const wupk_t table = {
     k_wifi_country,
 };
 
-void kapi_init(void) {
+void kapi_init(u32 boot_arg) {
+    stock_standby = boot_arg == WOWL_ARG;
     bus = sem_new(1, 1);
     radio = sem_new(1, 1);
     *(const wupk_t **)WUPK_PTR = &table;

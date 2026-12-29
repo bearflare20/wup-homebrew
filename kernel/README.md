@@ -16,8 +16,8 @@ make            # -> build/kernel.bin (an image linked at 0x10000)
   (every 4 ms: buttons, sticks, touch, the volume slider, the Power button), the radio, the apps, and an idle task.
 - **Apps** (`app.c`): the Homebrew Menu from its flash slot, then whatever app it starts, one at a time, each in the
   one flat app block (below). When an app ends, the menu comes back; sound, microphone and rumble are stopped.
-- **Power**: the Power button fades the screen out, switches the panel and the LCD off, then has the power chip turn
-  the pad off, as the stock firmware does.
+- **Power**: the Power button fades the screen out, switches the panel and the LCD off, then waits for release before
+  restarting into Nintendo's wireless standby setup. Older hooks and UART boots use direct power-off instead.
 
 ## Drivers
 
