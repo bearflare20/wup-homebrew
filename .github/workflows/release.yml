@@ -1,0 +1,82 @@
+name: Draft release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the menu version
+        id: version
+        run: |
+          version=$(python3 -c 'from installer.build import menu_version; print(menu_version())')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Expected MENU_VERSION to be major.minor.patch"
+            exit 1
+          fi
+          tag="v$version"
+          if git show-ref --verify --quiet "refs/tags/$tag" && [[ "$(git rev-list -n1 "refs/tags/$tag")" != "$GITHUB_SHA" ]]; then
+            echo "::error::$tag already points to another commit. Bump the version in menu/app/app.cfg."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18 lld-18
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+          python3 -m pip install pillow meson ninja
+
+      - name: Build Software Update and the Wii U installer
+        run: |
+          python3 menu/tools/mkrelease.py
+          python3 installer/build.py
+          mkdir release
+          cp menu/build/wup-homebrew-update.zip installer/homebrew_menu_installer.wuhb release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: release/
+          if-no-files-found: error
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: draft-${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+
+      - name: Create draft with both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null; then
+            echo "::error::A release already exists for $TAG."
+            exit 1
+          fi
+          gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "$TAG" --generate-notes \
+            homebrew_menu_installer.wuhb wup-homebrew-update.zip

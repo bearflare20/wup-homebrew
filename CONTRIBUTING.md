@@ -51,6 +51,13 @@ own GamePad (`wup-firmware/` next to these folders; never committed).
 - Keep a way back when testing on a pad: a UART connection ([wiring](menu/docs/wiring.md)), or install from
   the Wii U, which can always restore stock.
 
+## Drafting a release
+
+Set both `version` and `MENU_VERSION` in [menu/app/app.cfg](menu/app/app.cfg) to the new version and push
+the commit. In **Actions → Draft release → Run workflow**, select the branch to build. The workflow uses
+`MENU_VERSION` for the tag (for example, `v2.10.2`) and attaches `homebrew_menu_installer.wuhb` and
+`wup-homebrew-update.zip` from the same commit. Review the generated notes and publish manually from Releases.
+
 ## Pull requests
 
 - One change per pull request, and say what you tested it on (wup-emu, or a GamePad and its region).
