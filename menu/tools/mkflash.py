@@ -5,15 +5,15 @@
 
   Product1 LVC_ + 0x40       the start-up's first instruction (mov r0, #0xdf) -> b early_entry
   Product1 LVC_ + 0x50408    the early hook, near part (boot/early.c), 764 bytes
-  Product1 LVC_ + 0x50c9c    the early hook, far part (its A / Autoboot path), 688 bytes
+  Product1 LVC_ + 0x50c9c    the early hook, far part (its A path), 688 bytes
   Product1 + 0x2c9100        original NFC region and CRC for the return to stock
   0xB2000 / 0xB3000          the kernel (../kernel/build/kernel.bin): header {"GPST", size, crc32} / the image
-  0xB0000 / 0xB1000          the menu's settings (menu/config.c; the early hook reads Autoboot there)
+  0xB0000 / 0xB1000          the menu's settings (app/config.c)
   0x10000 / 0x11000          the menu (build/apps/homebrew_menu.wup): header {"WMNU", stored size, crc32, inflated size,
                              stamp} / the stored image
   littlefs                   optional files (tools/fsimage), e.g. apps, in the spare language copy (libwup/src/fs.c)
 
-At power-on the early hook runs before anything else of Nintendo's firmware: with A held or Autoboot on, and a whole
+At power-on the early hook runs before anything else of Nintendo's firmware: with A held and a whole
 kernel and menu in flash, it starts the kernel. Otherwise it restores the original LVC bytes from the backup
 after the last section in Product1 and starts stock. The slots use the gap 0x10000-0xFFFFF. Only firmware 7677
 (NR4_12_20140805_release, Nintendo's last). A pad that had v1 (the hook at LVC_ + 0x63a0e) gets Nintendo's instruction

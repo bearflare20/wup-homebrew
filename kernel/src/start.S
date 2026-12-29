@@ -1,6 +1,6 @@
 @ The kernel's entry (linked at 0x10000), two ways in, MMU and caches off either way:
-@  - the early hook (menu/boot/early.c: A or Autoboot at power-on) copies the kernel's slot here before any of
-@    Nintendo's firmware runs, and jumps with r0 = HOOK_ARG;
+@  - the early hook (menu/boot/early.c: A at power-on) copies the kernel's slot here before any of
+@    Nintendo's firmware runs, and jumps with r0 = WOWL_ARG (older hooks: HOOK_ARG);
 @  - UART boot: the boot ROM's loader puts a 64 KB preamble (a branch here, then zeros, maybe an install request at
 @    0x100: tools/uartboot.py) and this image in RAM from 0 and resets into 0.
 @ The vectors are copied down to 0.
@@ -28,7 +28,7 @@ v_fiq:  .word fiq_entry
 
     .text
 reset:
-    mov     r11, r0                     @ main's argument: HOOK_ARG from the loader (os.h), anything else under UART boot
+    mov     r11, r0                     @ main's argument: hook capability from the loader (os.h), anything else under UART boot
     msr     cpsr_c, #0xd3               @ SVC, IRQ and FIQ off
     mov     r0, #0
     mcr     p15, 0, r0, c7, c7, 0       @ invalidate I and D caches

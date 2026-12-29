@@ -1,10 +1,10 @@
 /* The wup-homebrew kernel: started by the early hook (menu/boot/early.c) before any of Nintendo's firmware has
- * run, the MMU and caches off, r0 = HOOK_ARG. Nintendo's stage 2 set the clocks up; the rest of the pad is set up
+ * run, the MMU and caches off, r0 identifies the hook. Nintendo's stage 2 set the clocks up; the rest of the pad is set up
  * here, as the stock firmware does it (fw_init.c, fw_audio.c: its writes, replayed). Then tasks: input, the radio,
  * the apps (the Homebrew Menu first), and an idle one. */
 #include "os.h"
 
-void kapi_init(void);
+void kapi_init(u32 boot_arg);
 
 static void idle(void *unused) {
     (void)unused;
@@ -13,7 +13,8 @@ static void idle(void *unused) {
 
 int main(u32 boot_arg) {
     uart_init();
-    klog("\nwup-homebrew kernel: start, chip revision %02x%s\n", soc_rev(), boot_arg == HOOK_ARG ? "" : " (not from the early hook)");
+    klog("\nwup-homebrew kernel: start, chip revision %02x%s\n", soc_rev(),
+         boot_arg == WOWL_ARG ? " (stock standby)" : boot_arg == HOOK_ARG ? "" : " (not from the early hook)");
     irq_init();
     board_init();                                        /* (Nintendo's board init again: blocks reset to known states) */
     uart_init();
@@ -29,7 +30,7 @@ int main(u32 boot_arg) {
     klog("kernel: flash %02x %02x %02x (%d), display and sound up, %u ms\n", fid[0], fid[1], fid[2], fe, ticks_ms);
 
     uic_home_led(0);                                     /* (whatever an earlier start left lit) */
-    kapi_init();                                         /* (before any task: the bus lock, the table at WUPK_PTR) */
+    kapi_init(boot_arg);                                 /* (before any task: the bus lock, the table at WUPK_PTR) */
     input_start();
     devload_start();                                     /* (development: a new kernel over the UART, run from RAM) */
     task_start(idle, NULL, NULL, 1024, 255, "idle");

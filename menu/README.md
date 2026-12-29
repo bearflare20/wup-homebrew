@@ -6,8 +6,9 @@ in the pad's own firmware, the install tools, the menu, App Store and Software U
 
 <p align="center"><img src="docs/images/home.png" width="427" alt="The Homebrew Menu"> <img src="docs/images/settings.png" width="427" alt="Settings"></p>
 
-- **Hold A at power-on** (or set Autoboot) for wup-homebrew. Without A the pad boots Nintendo's firmware exactly as
-  before. The Power button turns it off.
+- **Hold A and press TV** to open Homebrew without starting the Wii U. A + Power still works.
+  **Autoboot is disabled**, even if previously enabled. Without A the pad starts Nintendo's firmware.
+  Hold Power for a second and release it to shut down.
 - The app list, Settings, Wi-Fi setup with an on-screen keyboard, battery, signal and a clock. The TV button opens a TV remote.
 - **App Store** and **Software Update** built in: apps from the project's catalogue, newer kernels and menus, over HTTPS.
 - **Wi-Fi** on normal WPA2 networks (5 GHz), also ones that hide their name (Other…). **File sharing** over FTP for the pad's flash filesystem (8 MB).

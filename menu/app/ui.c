@@ -661,7 +661,6 @@ static void on_login(lv_event_t *e) {
     if (!M.share_auth && !M.share_pass_set) { on_share_pw(e); return; }        /* "Password" needs one first */
     M.share_auth = !M.share_auth; menu_share_save(); show();
 }
-static void on_boot(lv_event_t *e) { (void)e; M.cfg.autoboot = !M.cfg.autoboot; menu_save(); show(); }
 static void dev_flip(void) { M.cfg.debug_off = !M.cfg.debug_off; menu_save(); show(); }
 static void on_dev(lv_event_t *e) {
     (void)e;
@@ -758,8 +757,8 @@ static void zone_screen(lv_obj_t *scr) {
 static void system_screen(lv_obj_t *scr) {
     lv_obj_t *l = page(scr, "System", "B Back    A Select");
     menu_refresh_info();
-    row(l, LV_SYMBOL_POWER, "Boot", M.cfg.autoboot ? "Autoboot" : "Hold A", on_boot, NULL);
-    note(l, M.cfg.autoboot ? "This menu opens every time the GamePad turns on." : "Hold A while turning the GamePad on to open this menu.");
+    row(l, LV_SYMBOL_POWER, "Autoboot", "Disabled", NULL, NULL);
+    note(l, "Hold A and press Power or TV to open Homebrew. Use TV to leave the Wii U off.");
     { char t[40]; if (!clock_text(t, sizeof t, 1)) strcpy(t, "Not Set"); row(l, WUP_SYMBOL_CLOCK, "Date & Time", t, on_open, date_time_screen); }
     row(l, LV_SYMBOL_DOWNLOAD, "Software Update", NULL, on_update, NULL);
     sw_row_icon(l, WUP_SYMBOL_TERMINAL, "Developer Mode", !M.cfg.debug_off, on_dev);

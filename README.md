@@ -6,11 +6,23 @@
 
 Custom firmware for the **Wii U GamePad** (model WUP-010), side by side with Nintendo's. Hold **A** at power-on and
 the GamePad starts **wup-homebrew**: our own kernel, the **Homebrew Menu** and its apps, with the whole pad to
-themselves. Don't, and it starts Nintendo's firmware exactly as it always has.
+themselves. Without A, Nintendo's firmware starts normally.
+
+**Autoboot is disabled** to avoid interfering with console wake and standby. This version ignores any previous
+Autoboot setting. Settings > System shows the boot instructions instead of a toggle.
 
 **Website: [ravensclawx.github.io/wup-homebrew](https://ravensclawx.github.io/wup-homebrew/)**: installing, apps, PC games and help.
 
 <p align="center"><img src="menu/docs/images/home.png" width="427" alt="The Homebrew Menu"> <img src="menu/docs/images/settings.png" width="427" alt="Settings"></p>
+
+**To start Homebrew without asking the Wii U to turn on**, hold **A** and press **TV** on the sleeping GamePad
+instead of Power. To shut down, hold Power until the screen fades,
+then release it. The pad waits for you to let go before entering standby.
+
+**Console wake (experimental):** after Homebrew shuts down, Nintendo's firmware handles wireless standby setup.
+When the console wakes the GamePad, leave A released to use Nintendo's firmware.
+This needs the new early hook **and** kernel: install both with the installer built from this version, not just
+Software Update. The handoff has been tested in the emulator; wireless wake still needs a paired hardware test.
 
 ## How it works
 
@@ -18,7 +30,7 @@ themselves. Don't, and it starts Nintendo's firmware exactly as it always has.
  power on ─▶ boot ROM ─▶ stage 2 (Nintendo's, untouched) ─▶ Nintendo's firmware, its first instruction
                                                                 │  a 4-byte branch to
                                                                 ▼
-                                          the early hook (~1 KB): A held, or Autoboot on?
+                                          the early hook (~1 KB): Normal or TV start with A held?
                                     no │                                              │ yes
                                        ▼                                              ▼
                      Nintendo's firmware, exactly as before        the wup-homebrew kernel (its drivers: screen,
@@ -27,13 +39,12 @@ themselves. Don't, and it starts Nintendo's firmware exactly as it always has.
                                                                        block each; nothing of Nintendo's runs)
 ```
 
-- **Stock stays stock.** Nintendo's firmware is changed in three places only: the branch, and the early hook's code
-  over error-message text it never uses. Without A (or Autoboot) the hook puts back everything it touched and stock
-  runs from its normal start.
+- **Stock stays stock.** The hook replaces the entry branch and two regions of NFC data. On the stock path it restores
+  the original bytes in RAM before Nintendo's firmware runs from its normal start.
 - **The whole pad.** Under wup-homebrew nothing of Nintendo's runs: apps get the CPU and about 1.8 MB of memory each,
   where they had a few hundred KB around Nintendo's firmware.
-- **Safe.** If the kernel or the menu in flash is not whole, A starts stock. Hold the Power button a second to turn
-  it off, as on stock.
+- **Safe.** If the kernel or the menu in flash is not whole, A starts stock. Hold Power for a second and release
+  it to turn the pad off.
 
 ## Get it
 

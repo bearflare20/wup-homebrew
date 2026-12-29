@@ -270,6 +270,10 @@ int main(void) {
     M.cfg.light = 1;                                   /* new pads: light, Developer Mode off, file sharing on */
     M.cfg.debug_off = 1;
     int have = config_load(&M.cfg);
+    if (have && M.cfg.legacy_autoboot) {               /* Software Update can leave an older hook installed */
+        M.cfg.legacy_autoboot = 0;
+        menu_save();
+    }
     if (!M.cfg.bright10) {                             /* an older menu's level (1..5), or none yet: the pad's own */
         int p = M.cfg.brightness >= 1 && M.cfg.brightness <= 5 ? hw_backlight_percent(M.cfg.brightness) : hw_backlight_default();
         M.cfg.brightness = (uint8_t)(p >= 10 ? p / 10 : p >= 0 ? 1 : 7); M.cfg.bright10 = 1;

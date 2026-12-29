@@ -131,7 +131,11 @@ static void uic_command(void) {
 }
 
 void uic_cs(bool active) {
-    if (!active && ncmd >= 2 && cmd[0] == 0x01 && cmd[1] == 0x04 && !uic_powered_off) {  /* power off */
+    if (!active && ncmd == 1 && cmd[0] == 0x15)
+        uic_reboot_request = UIC_MODE_WOWLSETTING;
+    /* Paired stock firmware can finish WoWL setup with Sleep rather than Standby. */
+    if (!active && ncmd >= 2 && cmd[0] == 0x01 && !uic_powered_off &&
+        (cmd[1] == 0x04 || (cmd[1] == 0x03 && uic_boot_param == UIC_MODE_WOWLSETTING))) {
         fprintf(stderr, "[uic] GamePad powered off (press POWER to turn it back on)\n");
         uic_powered_off = true;
     }
