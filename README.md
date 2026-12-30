@@ -49,13 +49,14 @@ Software Update. The handoff has been tested in the emulator; wireless wake stil
 ## Get it
 
 From a Wii U with [Aroma](https://aroma.foryour.cafe/): the **Homebrew Menu Installer** (`homebrew_menu_installer.wuhb`
-from the [releases](https://github.com/ravensclawx/wup-homebrew/releases)), which installs through the GamePad's own
+from the [fork's releases](https://github.com/bearflare20/wup-homebrew/releases)), which installs through the GamePad's own
 firmware update: no opening the pad. Steps: [installer](installer#use). **Had version 1?** Remove it
 with the version 1 installer first, then install version 2.
 
 After that, **Settings > System > Software Update** lets you install the **Latest Release** or opt in to a
-**Pre-release**. Choose **Latest Release** again to return to stable. You can also update over UART or, on a pad
-running the Homebrew Menu, over Wi-Fi ([menu/docs/install.md](menu/docs/install.md)).
+**Pre-release** from the fork. Choose **Latest Release** again to return to stable. If your installed menu still
+checks the upstream repository, install a build that includes the fork's update feed. You can use the Wii U
+installer, UART, or Wi-Fi on a pad running the Homebrew Menu ([menu/docs/install.md](menu/docs/install.md)).
 
 ### Something wrong?
 
