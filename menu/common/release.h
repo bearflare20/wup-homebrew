@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 #ifndef RELEASES_LIST_URL
-#define RELEASES_LIST_URL "https://api.github.com/repos/ravensclawx/wup-homebrew/releases"
+#define RELEASES_LIST_URL "https://api.github.com/repos/bearflare20/wup-homebrew/releases"
 #endif
 #ifndef RELEASES_URL
 #define RELEASES_URL RELEASES_LIST_URL "/latest"
